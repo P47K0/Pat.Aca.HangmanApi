@@ -1,0 +1,428 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>hangman-test-client</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #0f172a;
+            --panel: #111827;
+            --panel-2: #1f2937;
+            --text: #e5e7eb;
+            --muted: #94a3b8;
+            --primary: #22c55e;
+            --danger: #ef4444;
+            --border: #334155;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .page {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        h1 {
+            margin: 0 0 12px;
+        }
+
+        p {
+            color: var(--muted);
+        }
+
+        .row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        input, button {
+            font-size: 16px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+        }
+
+        input {
+            background: var(--panel);
+            color: var(--text);
+            min-width: 360px;
+        }
+
+        button {
+            background: var(--panel-2);
+            color: var(--text);
+            cursor: pointer;
+        }
+
+            button:hover:enabled {
+                filter: brightness(1.1);
+            }
+
+            button:disabled {
+                opacity: 0.55;
+                cursor: not-allowed;
+            }
+
+        .primary {
+            background: #14532d;
+            border-color: #166534;
+        }
+
+        .danger {
+            background: #7f1d1d;
+            border-color: #991b1b;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .meta {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+        }
+
+        .value {
+            margin-top: 6px;
+            font-family: Consolas, monospace;
+            color: #f8fafc;
+            word-break: break-word;
+        }
+
+        #latestBoard {
+            font-size: 18px;
+        }
+
+        #log {
+            white-space: pre-wrap;
+            background: #020617;
+            color: #dbeafe;
+            padding: 16px;
+            border-radius: 12px;
+            min-height: 360px;
+            overflow: auto;
+            font-family: Consolas, monospace;
+            border: 1px solid var(--border);
+        }
+    </style>
+</head>
+<body>
+    <div class="page">
+        <h1>Hangman Test Client</h1>
+        <p>Same-origin test page using SignalR groups and relative API URLs.</p>
+
+        <div class="row">
+            <button id="connectBtn" class="primary">Connect</button>
+            <button id="createBtn" disabled>Create game</button>
+            <button id="joinBtn" disabled>Join game</button>
+            <button id="startBtn" class="primary" disabled>Start game</button>
+            <button id="stopBtn" class="danger" disabled>Stop game</button>
+            <button id="statusBtn" disabled>Get status</button>
+            <button id="clearLogBtn">Clear log</button>
+        </div>
+
+        <div class="row">
+            <input id="gameId" type="text" placeholder="Game ID will appear here" />
+        </div>
+
+        <div class="panel meta">
+            <div>
+                <div>Connection</div>
+                <div id="connectionState" class="value">Disconnected</div>
+            </div>
+            <div>
+                <div>Current game</div>
+                <div id="currentGame" class="value">-</div>
+            </div>
+            <div>
+                <div>Latest board</div>
+                <div id="latestBoard" class="value">-</div>
+            </div>
+        </div>
+
+        <div id="log"></div>
+    </div>
+
+    <script>
+        let connection = null;
+        let currentGameId = null;
+        let isRunning = false;
+        let isTerminal = false;
+
+        const connectBtn = document.getElementById("connectBtn");
+        const createBtn = document.getElementById("createBtn");
+        const joinBtn = document.getElementById("joinBtn");
+        const startBtn = document.getElementById("startBtn");
+        const stopBtn = document.getElementById("stopBtn");
+        const statusBtn = document.getElementById("statusBtn");
+        const clearLogBtn = document.getElementById("clearLogBtn");
+        const gameIdInput = document.getElementById("gameId");
+
+        const connectionStateEl = document.getElementById("connectionState");
+        const currentGameEl = document.getElementById("currentGame");
+        const latestBoardEl = document.getElementById("latestBoard");
+        const logEl = document.getElementById("log");
+
+        function log(message) {
+            const line = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logEl.textContent += line + "\n";
+            logEl.scrollTop = logEl.scrollHeight;
+            console.log(line);
+        }
+
+        function setCurrentGame(gameId) {
+            currentGameId = gameId || null;
+            currentGameEl.textContent = currentGameId || "-";
+            gameIdInput.value = currentGameId || "";
+            updateButtons();
+        }
+
+        function setLatestBoard(board) {
+            latestBoardEl.textContent = board || "-";
+        }
+
+        function setRunning(running) {
+            isRunning = running;
+            updateButtons();
+        }
+
+        function setTerminal(done) {
+            isTerminal = done;
+            updateButtons();
+        }
+
+        function updateButtons() {
+            const connected = !!connection;
+            const hasGame = !!(gameIdInput.value.trim() || currentGameId);
+
+            createBtn.disabled = !connected;
+            joinBtn.disabled = !connected || !hasGame;
+            startBtn.disabled = !connected || !hasGame || isRunning || isTerminal;
+            stopBtn.disabled = !connected || !hasGame || !isRunning;
+            statusBtn.disabled = !connected || !hasGame;
+        }
+
+        async function ensureConnection() {
+            if (connection) {
+                return;
+            }
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl("/hubs/hangman")
+                .withAutomaticReconnect()
+                .build();
+
+            connection.onreconnecting(() => {
+                connectionStateEl.textContent = "Reconnecting";
+                log("SignalR reconnecting...");
+            });
+
+            connection.onreconnected(() => {
+                connectionStateEl.textContent = "Connected";
+                log("SignalR reconnected.");
+            });
+
+            connection.onclose(() => {
+                connectionStateEl.textContent = "Disconnected";
+                log("SignalR disconnected.");
+            });
+
+            connection.on("GameStarted", data => {
+                log(`[GameStarted] ${JSON.stringify(data)}`);
+                if (data?.gameId) setCurrentGame(data.gameId);
+                if (data?.state) setLatestBoard(data.state);
+                setRunning(true);
+                setTerminal(false);
+            });
+
+            connection.on("TurnStarting", data => {
+                log(`[TurnStarting] ${JSON.stringify(data)}`);
+                if (data?.gameId) setCurrentGame(data.gameId);
+                if (data?.state) setLatestBoard(data.state);
+            });
+
+            connection.on("TurnPlayed", data => {
+                log(`[TurnPlayed] ${JSON.stringify(data)}`);
+                if (data?.gameId) setCurrentGame(data.gameId);
+                if (data?.board) setLatestBoard(data.board);
+            });
+
+            connection.on("GameFinished", data => {
+                log(`[GameFinished] ${JSON.stringify(data)}`);
+                if (data?.gameId) setCurrentGame(data.gameId);
+                if (data?.finalBoard) setLatestBoard(data.finalBoard);
+                setRunning(false);
+                setTerminal(true);
+            });
+
+            connection.on("GameStopped", data => {
+                log(`[GameStopped] ${JSON.stringify(data)}`);
+                if (data?.gameId) setCurrentGame(data.gameId);
+                if (data?.state) setLatestBoard(data.state);
+                setRunning(false);
+                setTerminal(true);
+            });
+
+            connection.on("Error", message => {
+                log(`[Error] ${message}`);
+            });
+
+            await connection.start();
+            connectionStateEl.textContent = "Connected";
+            log("SignalR connected.");
+            updateButtons();
+        }
+
+        async function createGame() {
+            const response = await fetch("/api/hangman/create", {
+                method: "POST"
+            });
+
+            const text = await response.text();
+            if (!response.ok) {
+                throw new Error(`Create failed: ${response.status} ${text}`);
+            }
+
+            const data = JSON.parse(text);
+            setCurrentGame(data.gameId);
+            setLatestBoard("-");
+            setRunning(false);
+            setTerminal(false);
+            log(`Created game: ${data.gameId}`);
+        }
+
+        async function joinGame() {
+            const gameId = gameIdInput.value.trim();
+            if (!gameId) {
+                throw new Error("No gameId present.");
+            }
+
+            await connection.invoke("JoinGame", gameId);
+            setCurrentGame(gameId);
+            log(`Joined game: ${gameId}`);
+        }
+
+        async function startGame() {
+            const gameId = gameIdInput.value.trim();
+            const response = await fetch(`/api/hangman/${gameId}/start`, {
+                method: "POST"
+            });
+
+            const text = await response.text();
+            log(`Start response: ${text}`);
+
+            if (!response.ok) {
+                throw new Error(`Start failed: ${response.status} ${text}`);
+            }
+
+            setRunning(true);
+            setTerminal(false);
+        }
+
+        async function stopGame() {
+            const gameId = gameIdInput.value.trim();
+            const response = await fetch(`/api/hangman/${gameId}/stop`, {
+                method: "POST"
+            });
+
+            const text = await response.text();
+            log(`Stop response: ${text}`);
+
+            if (!response.ok) {
+                throw new Error(`Stop failed: ${response.status} ${text}`);
+            }
+        }
+
+        async function getStatus() {
+            const gameId = gameIdInput.value.trim();
+            const response = await fetch(`/api/hangman/${gameId}/status`);
+
+            const text = await response.text();
+            log(`[Status] ${text}`);
+
+            if (!response.ok) {
+                throw new Error(`Status failed: ${response.status} ${text}`);
+            }
+
+            const data = JSON.parse(text);
+
+            if (data?.gameId) setCurrentGame(data.gameId);
+            if (data?.state) setLatestBoard(data.state);
+
+            setRunning(data?.isStarted === true && data?.isCompleted === false && data?.isStopped === false);
+            setTerminal(data?.isCompleted === true || data?.isStopped === true);
+        }
+
+        connectBtn.addEventListener("click", async () => {
+            try {
+                await ensureConnection();
+            } catch (err) {
+                log(`Connect failed: ${err.message}`);
+            }
+        });
+
+        createBtn.addEventListener("click", async () => {
+            try {
+                await createGame();
+            } catch (err) {
+                log(err.message);
+            }
+        });
+
+        joinBtn.addEventListener("click", async () => {
+            try {
+                await joinGame();
+            } catch (err) {
+                log(`Join failed: ${err.message}`);
+            }
+        });
+
+        startBtn.addEventListener("click", async () => {
+            try {
+                await joinGame();
+                await startGame();
+            } catch (err) {
+                log(err.message);
+            }
+        });
+
+        stopBtn.addEventListener("click", async () => {
+            try {
+                await stopGame();
+            } catch (err) {
+                log(err.message);
+            }
+        });
+
+        statusBtn.addEventListener("click", async () => {
+            try {
+                await getStatus();
+            } catch (err) {
+                log(err.message);
+            }
+        });
+
+        clearLogBtn.addEventListener("click", () => {
+            logEl.textContent = "";
+        });
+
+        updateButtons();
+    </script>
+</body>
+</html>
