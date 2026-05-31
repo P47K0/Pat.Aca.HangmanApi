@@ -22,10 +22,11 @@ jobs:
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
       APP_CONFIG_ENDPOINT: ${{ vars.APP_CONFIG_ENDPOINT }}
       APP_CONFIG_LABEL: ${{ vars.APP_CONFIG_LABEL }}
-      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_BASE_URL: ${{ secrets.CF_BASE_URL }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_MODEL_ID: ${{ vars.CF_MODEL_ID }}
       ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
+      PROXY_API_KEY: ${{ secrets.PROXY_API_KEY }}
 
     steps:
       - name: Checkout
@@ -85,8 +86,9 @@ jobs:
               --revision-suffix "hangman-${{ github.run_number }}" \
               --set-env-vars \
                 "Cloudflare__ModelId=$MODEL_ID" \
-                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
-                "Cloudflare__ApiKey=$CF_API_TOKEN"
+                "Cloudflare__BaseUrl=$CF_BASE_URL" \
+                "Cloudflare__ApiKey=$CF_API_TOKEN" \
+                "ProxyApiKey=$PROXY_API_KEY"
           else
             echo "Container App does not exist → Creating..."
             az containerapp create \
@@ -99,8 +101,9 @@ jobs:
               --revision-suffix "hangman-${{ github.run_number }}" \
               --env-vars \
                 "Cloudflare__ModelId=$MODEL_ID" \
-                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
+                "Cloudflare__BaseUrl=$CF_BASE_URL" \
                 "Cloudflare__ApiKey=$CF_API_TOKEN" \
+                "ProxyApiKey=$PROXY_API_KEY" \
               --cpu 0.25 \
               --memory 0.5Gi \
               --min-replicas 0 \
