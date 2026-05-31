@@ -68,16 +68,40 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          az containerapp update \
-            --name hangman-game \
-            --resource-group "$RESOURCE_GROUP" \
-            --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
-            --revision-suffix "hangman-${{ github.run_number }}" \
-            --set-env-vars \
-              Cloudflare__ModelId="$CF_MODEL_ID" \
-              Cloudflare__AccountId="$CF_ACCOUNT_ID" \
-              Cloudflare__ApiKey="$CF_API_TOKEN"
+      
+          echo "Deploying image: $DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
+      
+          # Try to update first (most common case)
+          if az containerapp show --name hangman-game --resource-group "$RESOURCE_GROUP" --output none 2>/dev/null; then
+            echo "Container App exists → Updating..."
+            az containerapp update \
+              --name hangman-game \
+              --resource-group "$RESOURCE_GROUP" \
+              --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
+              --revision-suffix "hangman-${{ github.run_number }}" \
+              --set-env-vars \
+                Cloudflare__ModelId="$CF_MODEL_ID" \
+                Cloudflare__AccountId="$CF_ACCOUNT_ID" \
+                Cloudflare__ApiKey="$CF_API_TOKEN"
+          else
+            echo "Container App does not exist → Creating..."
+            az containerapp create \
+              --name hangman-game \
+              --resource-group "$RESOURCE_GROUP" \
+              --environment "${{ vars.ACA_ENVIRONMENT_NAME }}" \   # Very important!
+              --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
+              --ingress external \
+              --target-port 8080 \
+              --revision-suffix "hangman-${{ github.run_number }}" \
+              --set-env-vars \
+                Cloudflare__ModelId="$CF_MODEL_ID" \
+                Cloudflare__AccountId="$CF_ACCOUNT_ID" \
+                Cloudflare__ApiKey="$CF_API_TOKEN" \
+              --cpu 0.5 \
+              --memory 1.0Gi \
+              --min-replicas 1 \
+              --max-replicas 5
+          fi
 
       - name: Show API URL
         shell: bash
