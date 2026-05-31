@@ -24,7 +24,7 @@ jobs:
       APP_CONFIG_LABEL: ${{ vars.APP_CONFIG_LABEL }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      CF_MODEL_ID: $ {{ vars.CF_MODEL_ID }}
+      CF_MODEL_ID: ${{ vars.CF_MODEL_ID }}
       ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
 
     steps:
