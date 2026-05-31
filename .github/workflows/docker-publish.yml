@@ -70,6 +70,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          MODEL_ID="@cf/$CF_MODEL_ID"
           IMAGE="$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
           
           echo "Deploying image: $DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
@@ -82,7 +83,10 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --image "$IMAGE" \
               --revision-suffix "hangman-${{ github.run_number }}" \
-              --replace-env-vars "Cloudflare__ModelId=$CF_MODEL_ID Cloudflare__AccountId=$CF_ACCOUNT_ID Cloudflare__ApiKey=$CF_API_TOKEN"
+              --set-env-vars \
+                "Cloudflare__ModelId=$MODEL_ID" \
+                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
+                "Cloudflare__ApiKey=$CF_API_TOKEN"
           else
             echo "Container App does not exist → Creating..."
             az containerapp create \
@@ -93,7 +97,10 @@ jobs:
               --ingress external \
               --target-port 8080 \
               --revision-suffix "hangman-${{ github.run_number }}" \
-              --replace-env-vars "Cloudflare__ModelId=$CF_MODEL_ID Cloudflare__AccountId=$CF_ACCOUNT_ID Cloudflare__ApiKey=$CF_API_TOKEN"
+              --set-env-vars \
+                "Cloudflare__ModelId=$MODEL_ID" \
+                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
+                "Cloudflare__ApiKey=$CF_API_TOKEN"
               --cpu 0.5 \
               --memory 1.0Gi \
               --min-replicas 1 \
