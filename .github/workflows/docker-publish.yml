@@ -100,7 +100,7 @@ jobs:
               --env-vars \
                 "Cloudflare__ModelId=$MODEL_ID" \
                 "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
-                "Cloudflare__ApiKey=$CF_API_TOKEN"
+                "Cloudflare__ApiKey=$CF_API_TOKEN" \
               --cpu 0.5 \
               --memory 1.0Gi \
               --min-replicas 1 \
