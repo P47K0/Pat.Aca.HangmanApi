@@ -25,6 +25,7 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_MODEL_ID: $ {{ vars.CF_MODEL_ID }}
+      ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
 
     steps:
       - name: Checkout
@@ -88,7 +89,7 @@ jobs:
             az containerapp create \
               --name hangman-game \
               --resource-group "$RESOURCE_GROUP" \
-              --environment "${{ vars.ACA_ENVIRONMENT_NAME }}" \   # Very important!
+              --environment "$ACA_ENV_NAME" \
               --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
               --ingress external \
               --target-port 8080 \
