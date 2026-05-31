@@ -69,7 +69,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-      
+
+          IMAGE="$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
+          ENV_VARS="Cloudflare__ModelId=$CF_MODEL_ID Cloudflare__AccountId=$CF_ACCOUNT_ID Cloudflare__ApiKey=$CF_API_TOKEN"
+          
           echo "Deploying image: $DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
       
           # Try to update first (most common case)
@@ -78,30 +81,24 @@ jobs:
             az containerapp update \
               --name hangman-game \
               --resource-group "$RESOURCE_GROUP" \
-              --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
+              --image "$IMAGE" \
               --revision-suffix "hangman-${{ github.run_number }}" \
-              --set-env-vars \
-                Cloudflare__ModelId="$CF_MODEL_ID" \
-                Cloudflare__AccountId="$CF_ACCOUNT_ID" \
-                Cloudflare__ApiKey="$CF_API_TOKEN"
+              --set-env-vars "$ENV_VARS"
           else
             echo "Container App does not exist → Creating..."
             az containerapp create \
               --name hangman-game \
               --resource-group "$RESOURCE_GROUP" \
               --environment "$ACA_ENV_NAME" \
-              --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
+              --image "$IMAGE" \
               --ingress external \
               --target-port 8080 \
               --revision-suffix "hangman-${{ github.run_number }}" \
-              --set-env-vars \
-                Cloudflare__ModelId="$CF_MODEL_ID" \
-                Cloudflare__AccountId="$CF_ACCOUNT_ID" \
-                Cloudflare__ApiKey="$CF_API_TOKEN" \
+              --set-env-vars "$ENV_VARS"
               --cpu 0.5 \
               --memory 1.0Gi \
               --min-replicas 1 \
-              --max-replicas 5
+              --max-replicas 1
           fi
 
       - name: Show API URL
