@@ -51,7 +51,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./Pat.Aca.HangmanApi
-          file: ./Pat.Aca.HangmanApi/Pat.Aca.HangmanApi/Dockerfile
+          file: ./Pat.Aca.HangmanApi/Dockerfile
           push: true
           tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:gha-${{ github.run_id }}
           cache-from: type=gha
