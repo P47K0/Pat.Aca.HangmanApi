@@ -97,7 +97,7 @@ jobs:
               --ingress external \
               --target-port 8080 \
               --revision-suffix "hangman-${{ github.run_number }}" \
-              --set-env-vars \
+              --env-vars \
                 "Cloudflare__ModelId=$MODEL_ID" \
                 "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
                 "Cloudflare__ApiKey=$CF_API_TOKEN"
