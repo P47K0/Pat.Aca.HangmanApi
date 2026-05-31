@@ -445,10 +445,5 @@ Use:
                 TimestampUtc = e.TimestampUtc
             })]
         });
-    }
-
-    Task<StopGameStatus> IHangmanRunner.StopGameAsync(string gameId)
-    {
-        throw new NotImplementedException();
-    }
+    }    
 }
