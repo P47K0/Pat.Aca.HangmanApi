@@ -45,7 +45,7 @@ jobs:
           context: ./Pat.Aca.HangmanApi
           file: ./Pat.Aca.HangmanApi/Pat.Aca.HangmanApi/Dockerfile
           push: true
-          tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:${{ vars.IMAGE_TAG }}      
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:$[ vars.IMAGE_TAG ]      
           cache-from: type=gha
           cache-to: type=gha,mode=max
     
