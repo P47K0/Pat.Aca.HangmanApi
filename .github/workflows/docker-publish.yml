@@ -30,6 +30,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Debug folder structure
+        run: |
+          ls -la
+          echo "-------------------"
+          ls -la Pat.Aca.HangmanApi || echo "Pat.Aca.HangmanApi folder not found"
+          echo "-------------------"
+          ls -la Pat.Aca.HangmanApi/Pat.Aca.HangmanApi || echo "Project folder not found"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
