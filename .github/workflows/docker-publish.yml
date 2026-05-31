@@ -1,0 +1,120 @@
+name: Docker
+
+# This workflow uses actions that are not certified by GitHub.
+# They are provided by a third-party and are governed by
+# separate terms of service, privacy policy, and support
+# documentation.
+
+on:
+  workflow_dispatch: 
+  
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      IMAGE_TAG: gha-${{ github.run_id }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      APP_CONFIG_ENDPOINT: ${{ vars.APP_CONFIG_ENDPOINT }}
+      APP_CONFIG_LABEL: ${{ vars.APP_CONFIG_LABEL }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_MODEL_ID: ${{ vars.CF_MODEL_ID }}
+      ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Debug folder structure
+        run: |
+          ls -la
+          echo "-------------------"
+          ls -la Pat.Aca.HangmanApi || echo "Pat.Aca.HangmanApi folder not found"
+          echo "-------------------"
+          ls -la Pat.Aca.HangmanApi/Pat.Aca.HangmanApi || echo "Project folder not found"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Hangman
+        uses: docker/build-push-action@v6
+        with:
+          context: ./Pat.Aca.HangmanApi
+          file: ./Pat.Aca.HangmanApi/Dockerfile
+          push: true
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:gha-${{ github.run_id }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+    
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Hangman game
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          MODEL_ID="@cf/$CF_MODEL_ID"
+          IMAGE="$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
+          
+          echo "Deploying image: $DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG"
+      
+          # Try to update first (most common case)
+          if az containerapp show --name hangman-game --resource-group "$RESOURCE_GROUP" --output none 2>/dev/null; then
+            echo "Container App exists → Updating..."
+            az containerapp update \
+              --name hangman-game \
+              --resource-group "$RESOURCE_GROUP" \
+              --image "$IMAGE" \
+              --revision-suffix "hangman-${{ github.run_number }}" \
+              --set-env-vars \
+                "Cloudflare__ModelId=$MODEL_ID" \
+                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
+                "Cloudflare__ApiKey=$CF_API_TOKEN"
+          else
+            echo "Container App does not exist → Creating..."
+            az containerapp create \
+              --name hangman-game \
+              --resource-group "$RESOURCE_GROUP" \
+              --environment "$ACA_ENV_NAME" \
+              --image "$IMAGE" \
+              --ingress external \
+              --target-port 8080 \
+              --revision-suffix "hangman-${{ github.run_number }}" \
+              --env-vars \
+                "Cloudflare__ModelId=$MODEL_ID" \
+                "Cloudflare__AccountId=$CF_ACCOUNT_ID" \
+                "Cloudflare__ApiKey=$CF_API_TOKEN" \
+              --cpu 0.25 \
+              --memory 0.5Gi \
+              --min-replicas 0 \
+              --max-replicas 1
+          fi
+
+      - name: Show API URL
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Deployment completed"
+          az containerapp show \
+            --name hangman-game \
+            --resource-group "$RESOURCE_GROUP" \
+            --query "properties.configuration.ingress.fqdn" \
+            -o tsv
