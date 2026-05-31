@@ -129,7 +129,6 @@ Use:
             }
         }
 
-        var beforeState = session.CurrentState;
         session.CurrentState = "STATE: Game stopped";
 
         await _hubContext.Clients.Group(session.GameId).GameStopped(new HangmanStoppedDto
@@ -314,19 +313,19 @@ Use:
     {
         var modelId = _configuration["Cloudflare:ModelId"] ?? DefaultModelId;
         var apiKey = _configuration["Cloudflare:ApiKey"];
-        var accountId = _configuration["Cloudflare:AccountId"];
+        var baseUrl = _configuration["Cloudflare:BaseUrl"];
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             throw new InvalidOperationException("Cloudflare:ApiKey is missing.");
         }
 
-        if (string.IsNullOrWhiteSpace(accountId))
+        if (string.IsNullOrWhiteSpace(baseUrl))
         {
-            throw new InvalidOperationException("Cloudflare:AccountId is missing.");
+            throw new InvalidOperationException("Cloudflare:BaseUrl is missing.");
         }
 
-        var endpoint = new Uri($"https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1");
+        var endpoint = new Uri(baseUrl);
 
         var builder = Kernel.CreateBuilder();
         builder.AddOpenAIChatCompletion(

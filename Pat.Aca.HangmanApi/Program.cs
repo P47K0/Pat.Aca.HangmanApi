@@ -1,8 +1,25 @@
 using Microsoft.SemanticKernel;
 using Pat.Aca.HangmanApi.Hubs;
 using Pat.Aca.HangmanApi.Services;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy("start-game", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 1,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
@@ -14,8 +31,8 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
     {
         policy.WithOrigins(
-                "https://yourdomain.com",
-                "https://www.yourdomain.com",
+                "https://koorevaar.com",
+                "https://www.koorevaar.com",
                 "http://localhost:3000",
                 "https://localhost:3000")
             .AllowAnyHeader()
@@ -38,7 +55,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseRouting();
 app.UseCors("Frontend");
-
+app.UseRateLimiter();
 if (app.Environment.IsDevelopment())
 {
     app.UseDefaultFiles();

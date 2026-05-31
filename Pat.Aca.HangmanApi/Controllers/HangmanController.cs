@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Pat.Aca.HangmanApi.Domain;
 using Pat.Aca.HangmanApi.Services;
 
@@ -9,10 +10,12 @@ namespace Pat.Aca.HangmanApi.Controllers;
 public sealed class HangmanController : ControllerBase
 {
     private readonly IHangmanRunner _runner;
+    private readonly IConfiguration _configuration;
 
-    public HangmanController(IHangmanRunner runner)
+    public HangmanController(IHangmanRunner runner, IConfiguration configuration)
     {
-        _runner = runner;                
+        _runner = runner;
+        _configuration = configuration;
     }
 
     [HttpPost("create")]
@@ -22,12 +25,20 @@ public sealed class HangmanController : ControllerBase
         return Ok(new CreateGameResponse { GameId = gameId });
     }
 
+    [EnableRateLimiting("start-game")]
     [HttpPost("{gameId}/start")]
     public async Task<ActionResult> Start(string gameId, CancellationToken cancellationToken)
     {
-        var result = await _runner.StartGameAsync(gameId, cancellationToken);
+        var expectedApiKey = _configuration["ProxyApiKey"];
+        var actualApiKey = Request.Headers["X-Api-Key"].FirstOrDefault();
 
-        
+        if (string.IsNullOrWhiteSpace(actualApiKey) || actualApiKey != expectedApiKey)
+        {
+            return Unauthorized(new { message = "Unauthorized" });
+        }
+
+        var result = await _runner.StartGameAsync(gameId, cancellationToken);
+                
         if (result == StartGameStatus.NotFound)
         {
             return NotFound(new { message = $"Game '{gameId}' not found." });
