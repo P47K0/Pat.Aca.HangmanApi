@@ -24,6 +24,7 @@ jobs:
       APP_CONFIG_LABEL: ${{ vars.APP_CONFIG_LABEL }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_MODEL_ID: $ {{ vars.CF_MODEL_ID }}
 
     steps:
       - name: Checkout
@@ -44,7 +45,7 @@ jobs:
           context: ./Pat.Aca.HangmanApi
           file: ./Pat.Aca.HangmanApi/Pat.Aca.HangmanApi/Dockerfile
           push: true
-          tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:gha-${{ github.run_id }}      
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/hangman-game:${{ vars.IMAGE_TAG }}      
           cache-from: type=gha
           cache-to: type=gha,mode=max
     
@@ -66,8 +67,9 @@ jobs:
             --image "$DOCKERHUB_USERNAME/hangman-game:$IMAGE_TAG" \
             --revision-suffix "hangman-${{ github.run_number }}" \
             --set-env-vars \
-              CF_ACCOUNT_ID="$CF_ACCOUNT_ID" \
-              CF_API_TOKEN="$CF_API_TOKEN" \
+              Cloudflare__ModelId="$MODEL_ID" \
+              Cloudflare__AccountId="$CF_ACCOUNT_ID" \
+              Cloudflare__ApiKey="$CF_API_TOKEN"
 
       - name: Show API URL
         shell: bash
