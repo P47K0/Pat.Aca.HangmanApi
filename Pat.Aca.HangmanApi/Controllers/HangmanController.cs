@@ -19,20 +19,22 @@ public sealed class HangmanController : ControllerBase
     }
 
     [HttpPost("create")]
-    public ActionResult<CreateGameResponse> Create()
+    public ActionResult<CreateGameResponse> Create([FromQuery] bool includeHuman = true)
     {
-        var gameId = _runner.CreateGame();
+        var gameId = _runner.CreateGame(includeHuman: includeHuman);
         return Ok(new CreateGameResponse { GameId = gameId });
     }
 
     [EnableRateLimiting("start-game")]
     [HttpPost("{gameId}/start")]
-    public async Task<ActionResult> Start(string gameId, CancellationToken cancellationToken)
+    public async Task<ActionResult> Start(
+        string gameId,
+        [FromHeader(Name = "X-Api-Key")] string? apiKey,
+        CancellationToken cancellationToken)
     {
         var expectedApiKey = _configuration["ProxyApiKey"];
-        var actualApiKey = Request.Headers["X-Api-Key"].FirstOrDefault();
 
-        if (string.IsNullOrWhiteSpace(actualApiKey) || actualApiKey != expectedApiKey)
+        if (string.IsNullOrWhiteSpace(apiKey) || apiKey != expectedApiKey)
         {
             return Unauthorized(new { message = "Unauthorized" });
         }
@@ -83,16 +85,31 @@ public sealed class HangmanController : ControllerBase
         });
     }
 
-    [HttpGet("{gameId}/status")]
-    public ActionResult<HangmanStatusDto> Status(string gameId)
+    [HttpPost("{gameId}/guess")]
+    public async Task<ActionResult> Guess(string gameId, [FromBody] HumanGuessRequest request)
     {
-        var result = _runner.GetStatus(gameId);
-        if (result == null)
+        var result = await _runner.SubmitHumanGuessAsync(gameId, request?.Letter ?? string.Empty);
+
+        return result switch
+        {
+            SubmitHumanGuessStatus.Accepted => Accepted(new { gameId, status = "accepted" }),
+            SubmitHumanGuessStatus.NotFound => NotFound(new { message = $"Game '{gameId}' not found." }),
+            SubmitHumanGuessStatus.NotStarted => Conflict(new { message = $"Game '{gameId}' is not running." }),
+            SubmitHumanGuessStatus.GameOver => Conflict(new { message = $"Game '{gameId}' has already finished." }),
+            SubmitHumanGuessStatus.NotHumanTurn => Conflict(new { message = "It is not the human player's turn." }),
+            SubmitHumanGuessStatus.InvalidLetter => BadRequest(new { message = "Letter must be a single a-z character." }),
+            _ => Conflict(new { message = "Could not submit guess." })
+        };
+    }
+
+    [HttpGet("{gameId}/status")]
+    public async Task<ActionResult<HangmanStatusDto>> Status(string gameId)
+    {
+        var status = await _runner.GetStatus(gameId);
+        if (status is null)
         {
             return NotFound(new { message = $"Game '{gameId}' not found." });
         }
-
-        var status = _runner.GetStatus(gameId);
 
         return Ok(status);
     }

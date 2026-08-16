@@ -22,6 +22,16 @@ public sealed class HangmanRunner : IHangmanRunner
 
     private const string DefaultModelId = "@cf/meta/llama-3.2-3b-instruct";
 
+    public const string HumanPlayerName = "Human";
+
+    private static readonly string[] AgentsOnlyOrder = ["AgentA", "AgentB"];
+    private static readonly string[] AgentsAndHumanOrder = ["AgentA", "AgentB", HumanPlayerName];
+
+    /// <summary>Hard cap on how long a single game may run, so an abandoned game (e.g. a human turn
+    /// nobody answers) doesn't sit alive forever on an always-on host.</summary>
+    private const int GameTimeoutSeconds = 300;
+    private static readonly TimeSpan GameTimeout = TimeSpan.FromSeconds(GameTimeoutSeconds);
+
     private const string AgentAPrompt = """
 You are a chaotic Hangman player.
 
@@ -67,9 +77,9 @@ Use:
         _configuration = configuration;
     }
 
-    public string CreateGame(string? gameId = null)
+    public string CreateGame(string? gameId = null, bool includeHuman = true)
     {
-        var session = new HangmanGameSession(gameId);
+        var session = new HangmanGameSession(gameId) { IncludeHuman = includeHuman };
         _sessionStore.Add(session);
         return session.GameId;
     }
@@ -98,8 +108,10 @@ Use:
         session.IsStopped = false;
         session.IsCompleted = false;
         session.Winner = null;
+        session.StartedAtUtc = DateTime.UtcNow;
 
         session.CancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        session.CancellationTokenSource.CancelAfter(GameTimeout);
         session.RunningTask = Task.Run(
             () => RunGameInternalAsync(session, session.CancellationTokenSource.Token),
             session.CancellationTokenSource.Token);
@@ -134,7 +146,8 @@ Use:
         await _hubContext.Clients.Group(session.GameId).GameStopped(new HangmanStoppedDto
         {
             GameId = session.GameId,
-            State = session.CurrentState
+            State = session.CurrentState,
+            Reason = "manual"
         });
 
         return StopGameStatus.Stopped;
@@ -163,7 +176,9 @@ Use:
             await _hubContext.Clients.Group(session.GameId).GameStarted(new HangmanStateDto
             {
                 GameId = session.GameId,
-                State = initialState
+                State = initialState,
+                StartedAtUtc = session.StartedAtUtc,
+                TimeoutSeconds = GameTimeoutSeconds
             });
 
             var agentAKernel = BuildKernelWithGuessOnlyPlugin(plugin);
@@ -194,42 +209,66 @@ Use:
             };
 
             var turnNumber = 0;
+            var playerOrder = session.IncludeHuman ? AgentsAndHumanOrder : AgentsOnlyOrder;
 
             while (!session.IsCompleted && !session.IsStopped && !ct.IsCancellationRequested)
             {
-                var currentAgent = turnNumber % 2 == 0 ? agentA : agentB;
-                var agentName = currentAgent.Name ?? "Unknown";
+                var agentName = playerOrder[turnNumber % playerOrder.Length];
+                session.CurrentTurnPlayer = agentName;
 
-                var beforeState = session.CurrentState;                
+                var beforeState = session.CurrentState;
 
-                var turnChat = BuildSingleStateChat(
-                    currentAgent.Instructions ?? string.Empty,
-                    beforeState);
+                string assistantText;
+                string updatedState;
+                bool changed;
 
-                var responses = currentAgent.InvokeAsync(turnChat, cancellationToken: ct);
-
-                string assistantText = string.Empty;
-                await foreach (var message in responses.WithCancellation(ct))
+                if (agentName == HumanPlayerName)
                 {
-                    if (!string.IsNullOrWhiteSpace(message.Message.Content))
-                    {
-                        assistantText = message.Message.Content.Trim();
-                    }
-                }
+                    var letter = await WaitForHumanGuessAsync(session, beforeState, ct);
 
-                var updatedState = session.CurrentState;
-                var changed = !string.Equals(beforeState, updatedState, StringComparison.Ordinal);
-
-                if (!changed && TryExecuteGuessLetterFallback(plugin, assistantText, out var fallbackState))
-                {
-                    updatedState = fallbackState ?? session.CurrentState;
+                    updatedState = plugin.GuessLetter(HumanPlayerName, letter);
                     changed = !string.Equals(beforeState, updatedState, StringComparison.Ordinal);
+                    assistantText = $"Human guessed '{letter}'";
 
                     _logger.LogInformation(
-                        "Manual fallback executed tool call: GameId={GameId}, Agent={AgentName}, UpdatedState={UpdatedState}",
+                        "Human guess applied: GameId={GameId}, Letter={Letter}, UpdatedState={UpdatedState}",
                         session.GameId,
-                        agentName,
+                        letter,
                         updatedState);
+                }
+                else
+                {
+                    var currentAgent = agentName == "AgentA" ? agentA : agentB;
+
+                    var turnChat = BuildSingleStateChat(
+                        currentAgent.Instructions ?? string.Empty,
+                        beforeState);
+
+                    var responses = currentAgent.InvokeAsync(turnChat, cancellationToken: ct);
+
+                    assistantText = string.Empty;
+                    await foreach (var message in responses.WithCancellation(ct))
+                    {
+                        if (!string.IsNullOrWhiteSpace(message.Message.Content))
+                        {
+                            assistantText = message.Message.Content.Trim();
+                        }
+                    }
+
+                    updatedState = session.CurrentState;
+                    changed = !string.Equals(beforeState, updatedState, StringComparison.Ordinal);
+
+                    if (!changed && TryExecuteGuessLetterFallback(plugin, assistantText, out var fallbackState))
+                    {
+                        updatedState = fallbackState ?? session.CurrentState;
+                        changed = !string.Equals(beforeState, updatedState, StringComparison.Ordinal);
+
+                        _logger.LogInformation(
+                            "Manual fallback executed tool call: GameId={GameId}, Agent={AgentName}, UpdatedState={UpdatedState}",
+                            session.GameId,
+                            agentName,
+                            updatedState);
+                    }
                 }
 
                 _logger.LogInformation(
@@ -286,6 +325,21 @@ Use:
         catch (OperationCanceledException)
         {
             _logger.LogInformation("Game {GameId} cancelled.", session.GameId);
+
+            // If IsStopped is already true, StopGameAsync triggered this cancellation and has
+            // already broadcast GameStopped itself. Otherwise, this is the GameTimeout firing.
+            if (!session.IsStopped)
+            {
+                session.IsStopped = true;
+                session.CurrentState = "STATE: Game timed out after " + GameTimeoutSeconds / 60 + " minutes";
+
+                await _hubContext.Clients.Group(session.GameId).GameStopped(new HangmanStoppedDto
+                {
+                    GameId = session.GameId,
+                    State = session.CurrentState,
+                    Reason = "timeout"
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -295,10 +349,72 @@ Use:
         finally
         {
             session.RunningTask = null;
+            session.CurrentTurnPlayer = null;
+            session.PendingHumanGuess = null;
 
             session.CancellationTokenSource?.Dispose();
             session.CancellationTokenSource = null;
         }
+    }
+
+    /// <summary>
+    /// Suspends the game loop until the human player's guess arrives via
+    /// <see cref="SubmitHumanGuessAsync"/>, or the game is stopped/cancelled.
+    /// </summary>
+    private async Task<string> WaitForHumanGuessAsync(HangmanGameSession session, string currentState, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.PendingHumanGuess = tcs;
+
+        await _hubContext.Clients.Group(session.GameId).HumanTurnReady(new HangmanStateDto
+        {
+            GameId = session.GameId,
+            AgentName = HumanPlayerName,
+            State = currentState
+        });
+
+        using var registration = ct.Register(() => tcs.TrySetCanceled(ct));
+
+        try
+        {
+            return await tcs.Task;
+        }
+        finally
+        {
+            session.PendingHumanGuess = null;
+        }
+    }
+
+    public Task<SubmitHumanGuessStatus> SubmitHumanGuessAsync(string gameId, string letter)
+    {
+        if (string.IsNullOrWhiteSpace(letter) || letter.Length != 1 || !char.IsLetter(letter[0]))
+        {
+            return Task.FromResult(SubmitHumanGuessStatus.InvalidLetter);
+        }
+
+        var session = _sessionStore.GetById(gameId);
+        if (session is null)
+        {
+            return Task.FromResult(SubmitHumanGuessStatus.NotFound);
+        }
+
+        if (!session.IsStarted || session.IsStopped)
+        {
+            return Task.FromResult(SubmitHumanGuessStatus.NotStarted);
+        }
+
+        if (session.IsCompleted)
+        {
+            return Task.FromResult(SubmitHumanGuessStatus.GameOver);
+        }
+
+        var pending = session.PendingHumanGuess;
+        if (pending is null || !pending.TrySetResult(letter))
+        {
+            return Task.FromResult(SubmitHumanGuessStatus.NotHumanTurn);
+        }
+
+        return Task.FromResult(SubmitHumanGuessStatus.Accepted);
     }
 
     private static ChatHistory BuildSingleStateChat(string systemPrompt, string currentState)
@@ -436,6 +552,11 @@ Use:
             IsStopped = session.IsStopped,
             Winner = session.Winner,
             State = session.CurrentState,
+            CurrentTurnPlayer = session.CurrentTurnPlayer,
+            IsWaitingForHumanGuess = session.PendingHumanGuess is not null,
+            IncludeHuman = session.IncludeHuman,
+            StartedAtUtc = session.StartedAtUtc,
+            TimeoutSeconds = GameTimeoutSeconds,
             Turns = [.. session.Events.Select(e => new HangmanTurnDto
             {
                 GameId = session.GameId,
