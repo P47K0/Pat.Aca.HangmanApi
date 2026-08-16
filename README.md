@@ -22,6 +22,10 @@ Live demo: **[llm-hangman-demo.koorevaar.com](https://llm-hangman-demo.koorevaar
 
 Interactive API docs (Swagger) are available in Development at `/swagger`.
 
+## Privacy note
+
+The live demo logs the visitor's IP address (via Cloudflare's `CF-Connecting-IP` header) on each game start, for basic abuse monitoring. There's currently no retention policy on this data, and the database column is misleadingly named `client_hash` even though the IP is stored raw, not hashed.
+
 ## Tech stack
 
 .NET 10 · ASP.NET Core · SignalR · Microsoft Semantic Kernel · Cloudflare Workers AI · Cloudflare Workers · Azure Container Apps · Docker · GitHub Actions
