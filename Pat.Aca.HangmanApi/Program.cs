@@ -15,7 +15,7 @@ builder.Services.AddRateLimiter(options =>
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 1,
-                Window = TimeSpan.FromMinutes(1),
+                Window = TimeSpan.FromSeconds(30),
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));

@@ -41,7 +41,7 @@ async function proxyToAca(request, env)
 {
     const incomingUrl = new URL(request.url);
     const path = incomingUrl.pathname.toLowerCase();
-    const upstreamUrl =`https://hangman-game.whitewater-2e220d9b.westeurope.azurecontainerapps.io${path}`;
+    const upstreamUrl = `${ACA_ORIGIN}${path}${incomingUrl.search}`;
 
     if (path.endsWith("/start"))
     {
@@ -113,16 +113,13 @@ const demoHTML = `<!DOCTYPE html>
     <p class="text-center text-gray-600 mb-8">Azure Container Apps + Two Qwen2.5 agents via Cloudflare + SignalR real-time game events</p>
 
     <div class="bg-white rounded-2xl shadow p-8 space-y-6">
-      <div class="flex items-center justify-center gap-2">
-        <input id="includeHumanToggle" type="checkbox" class="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" />
-        <label for="includeHumanToggle" class="text-sm text-gray-700 select-none">Play as a third guesser (otherwise just watch AgentA vs AgentB)</label>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <button id="connectBtn" class="bg-teal-600 hover:bg-teal-700 text-white py-4 rounded-xl font-semibold transition">Connect</button>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-xl font-semibold transition">Start game</button>
+        <div class="flex items-center justify-center gap-2">
+          <input id="includeHumanToggle" type="checkbox" class="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" />
+          <label for="includeHumanToggle" class="text-sm text-gray-700 select-none">I want to guess</label>
+        </div>
         <button id="stopBtn" class="bg-rose-600 hover:bg-rose-700 text-white py-4 rounded-xl font-semibold transition">Stop game</button>
-        <button id="disconnectBtn" class="bg-gray-700 hover:bg-gray-800 text-white py-4 rounded-xl font-semibold transition">Disconnect</button>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -156,6 +153,11 @@ const demoHTML = `<!DOCTYPE html>
             <button id="guessBtn" type="submit" class="bg-amber-600 hover:bg-amber-700 text-white py-2 px-6 rounded-xl font-semibold transition">Guess</button>
           </form>
         </div>
+      </div>
+
+      <div id="gameResultPanel" class="hidden p-5 rounded-2xl">
+        <p id="gameResultHeadline" class="text-lg font-bold">-</p>
+        <p id="gameResultDetail" class="text-sm font-mono mt-1">-</p>
       </div>
 
       <div>
@@ -192,7 +194,6 @@ const gameIdEl = document.getElementById('gameId');
 const logEl = document.getElementById('log');
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
-const disconnectBtn = document.getElementById('disconnectBtn');
 const humanTurnPanel = document.getElementById('humanTurnPanel');
 const humanTurnBoardEl = document.getElementById('humanTurnBoard');
 const guessForm = document.getElementById('guessForm');
@@ -200,6 +201,31 @@ const letterInput = document.getElementById('letterInput');
 const guessBtn = document.getElementById('guessBtn');
 const includeHumanToggle = document.getElementById('includeHumanToggle');
 const timeLeftEl = document.getElementById('timeLeft');
+const gameResultPanel = document.getElementById('gameResultPanel');
+const gameResultHeadlineEl = document.getElementById('gameResultHeadline');
+const gameResultDetailEl = document.getElementById('gameResultDetail');
+
+const GAME_RESULT_THEMES = {
+    win: { panel: 'bg-green-50 border-2 border-green-400', headline: 'text-green-800', detail: 'text-green-700' },
+    loss: { panel: 'bg-red-50 border-2 border-red-400', headline: 'text-red-800', detail: 'text-red-700' },
+    timeout: { panel: 'bg-amber-50 border-2 border-amber-400', headline: 'text-amber-800', detail: 'text-amber-700' },
+    stopped: { panel: 'bg-gray-100 border-2 border-gray-300', headline: 'text-gray-800', detail: 'text-gray-600' }
+};
+
+function showGameResult(headline, detail, tone)
+{
+    const theme = GAME_RESULT_THEMES[tone] || GAME_RESULT_THEMES.stopped;
+    gameResultPanel.className = 'p-5 rounded-2xl ' + theme.panel;
+    gameResultHeadlineEl.className = 'text-lg font-bold ' + theme.headline;
+    gameResultHeadlineEl.textContent = headline;
+    gameResultDetailEl.className = 'text-sm font-mono mt-1 ' + theme.detail;
+    gameResultDetailEl.textContent = detail || '';
+}
+
+function hideGameResult()
+{
+    gameResultPanel.classList.add('hidden');
+}
 
 let countdownIntervalId = null;
 let countdownDeadlineMs = null;
@@ -335,7 +361,6 @@ function updateButtons()
 
     startBtn.disabled = isRunning;
     stopBtn.disabled = !connected || !hasGame || !isRunning;
-    disconnectBtn.disabled = !connected;
     includeHumanToggle.disabled = isRunning;
 }
 
@@ -394,6 +419,7 @@ async function connect()
         setRunning(true);
         setTerminal(false);
         startCountdown(data?.startedAtUtc, data?.timeoutSeconds);
+        hideGameResult();
     });
 
     connection.on('TurnStarting', data => {
@@ -423,16 +449,31 @@ async function connect()
         setRunning(false);
         setTerminal(true);
         stopCountdown();
+
+        const winner = data?.winner || 'Unknown';
+        const isHangmanWin = winner === 'Hangman';
+        const isHumanWin = winner === 'Human';
+        const headline = isHangmanWin ? 'Hangman wins!' : isHumanWin ? 'You win!' : winner + ' wins!';
+        showGameResult(
+            headline,
+            data?.finalBoard || '',
+            isHangmanWin ? 'loss' : 'win');
     });
 
     connection.on('GameStopped', data => {
         incrementEvents();
-        const reasonText = data?.reason === 'timeout' ? ' (5-minute time limit reached)' : '';
+        const isTimeout = data?.reason === 'timeout';
+        const reasonText = isTimeout ? ' (5-minute time limit reached)' : '';
         log('[GameStopped]' + reasonText + ' ' + JSON.stringify(data), 'success');
         if (data?.gameId) setGameId(data.gameId);
         setRunning(false);
         setTerminal(true);
         stopCountdown();
+
+        showGameResult(
+            isTimeout ? 'Game timed out' : 'Game stopped',
+            data?.state || '',
+            isTimeout ? 'timeout' : 'stopped');
     });
 
     connection.on('Error', message => {
@@ -452,24 +493,6 @@ async function connect()
         setStatus('Failed', 'text-red-600');
         log('Connect failed: ' + error.message, 'error');
         connection = null;
-        updateButtons();
-    }
-}
-
-async function disconnect()
-{
-    if (!connection) return;
-    try
-    {
-        await connection.stop();
-    }
-    finally
-    {
-        connection = null;
-        setStatus('Disconnected', 'text-gray-900');
-        log('Disconnected.');
-        setHumanTurn(false);
-        stopCountdown();
         updateButtons();
     }
 }
@@ -495,7 +518,9 @@ catch
 
 if (!response.ok)
 {
-    throw new Error(response.status + ' ' + response.statusText + (data ? ' - ' + JSON.stringify(data) : ''));
+    const error = new Error(response.status + ' ' + response.statusText + (data ? ' - ' + JSON.stringify(data) : ''));
+    error.status = response.status;
+    throw error;
 }
 
 return { data, rawText: text }
@@ -519,6 +544,7 @@ return { data, rawText: text }
     setGameId(gameId);
     setRunning(false);
     setTerminal(false);
+    hideGameResult();
     log('Created game: ' + gameId, 'success');
     return gameId;
 }
@@ -550,7 +576,14 @@ async function startGame()
     }
     catch (error)
     {
-        log('Start failed: ' + error.message, 'error');
+        if (error?.status === 429)
+        {
+            log('Please try again in a few seconds.', 'error');
+        }
+        else
+        {
+            log('Start failed: ' + error.message, 'error');
+        }
     }
 }
 
@@ -606,8 +639,6 @@ async function submitGuess(rawLetter)
     }
 }
 
-document.getElementById('connectBtn').addEventListener('click', connect);
-document.getElementById('disconnectBtn').addEventListener('click', disconnect);
 document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('stopBtn').addEventListener('click', stopGame);
 document.getElementById('clearBtn').addEventListener('click', () => {
@@ -621,7 +652,7 @@ guessForm.addEventListener('submit', event => {
 });
 
 updateButtons();
-log('Ready. Connect to the hub or press Start game to auto-connect and start a new game.');
+log('Ready. Press [Start game] to start a new game.');
   </script>
 </body>
 </html>`;
