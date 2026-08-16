@@ -166,6 +166,10 @@ const demoHTML = `<!DOCTYPE html>
         <div id="log" class="min-h-[460px] max-h-[460px] overflow-auto rounded-2xl bg-gray-900 text-gray-100 p-4 font-mono text-sm whitespace-pre-wrap"></div>
       </div>
     </div>
+
+    <p class="text-center text-xs text-gray-400 mt-6">
+      Designed and built by Patrick Koorevaar. The human-player mode was implemented in collaboration with Claude Code.
+    </p>
   </div>
 
   <script>
