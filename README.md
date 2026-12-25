@@ -24,7 +24,7 @@ Interactive API docs (Swagger) are available in Development at `/swagger`.
 
 ## Privacy note
 
-The live demo logs the visitor's IP address (via Cloudflare's `CF-Connecting-IP` header) on each game start, for basic abuse monitoring. There's currently no retention policy on this data, and the database column is misleadingly named `client_hash` even though the IP is stored raw, not hashed.
+On each game start, the live demo logs a salted SHA-256 hash of the visitor's IP address, User-Agent and the current UTC date, for basic abuse monitoring. The hash changes every day, and the raw IP address is not stored. There's currently no retention policy on this data.
 
 ## Tech stack
 
